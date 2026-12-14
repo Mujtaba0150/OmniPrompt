@@ -8,6 +8,7 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,8 +29,10 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -92,10 +95,14 @@ import com.mrndstvndv.search.ui.components.settings.SettingsSliderRow
 import com.mrndstvndv.search.ui.components.settings.SettingsSwitch
 import com.mrndstvndv.search.ui.theme.LocalIsDarkTheme
 import com.mrndstvndv.search.ui.theme.LocalIsPureBlack
+import com.mrndstvndv.search.ui.theme.MotionSpeed
 import com.mrndstvndv.search.ui.theme.availableColorPalettes
 import com.mrndstvndv.search.ui.theme.effectiveColorPalette
+import com.mrndstvndv.search.ui.theme.effectsSpec
 import com.mrndstvndv.search.ui.theme.resolveColorScheme
 import com.mrndstvndv.search.util.GitHubUpdateChecker
+import com.mrndstvndv.search.util.SeasonalEasterEgg
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 @Composable
@@ -467,6 +474,8 @@ fun ProvidersSettingsScreen(
 fun AppearanceSettingsScreen(
     settingsRepository: SettingsRepository,
     onBack: () -> Unit,
+    highlightDecemberSnow: Boolean = false,
+    onHighlightConsumed: () -> Unit = {},
 ) {
     val themePreferences by settingsRepository.themePreferences.collectAsState()
     val translucentResultsEnabled by settingsRepository.translucentResultsEnabled.collectAsState()
@@ -483,10 +492,32 @@ fun AppearanceSettingsScreen(
     val firstResultChangeAnimationEnabled by settingsRepository.firstResultChangeAnimationEnabled.collectAsState()
     val firstResultColorAnimationEnabled by settingsRepository.firstResultColorAnimationEnabled.collectAsState()
     val alwaysShowEnterBadge by settingsRepository.alwaysShowEnterBadge.collectAsState()
+    val decemberSnowEnabled by settingsRepository.decemberSnowEnabled.collectAsState()
+    val context = LocalContext.current
+    val showSeasonalSnowSetting = remember(highlightDecemberSnow) { SeasonalEasterEgg.isDecember() || highlightDecemberSnow }
+    val listState = rememberLazyListState()
+
+    var snowHighlightActive by remember { mutableStateOf(highlightDecemberSnow) }
+    LaunchedEffect(highlightDecemberSnow, showSeasonalSnowSetting) {
+        if (highlightDecemberSnow && showSeasonalSnowSetting) {
+            snowHighlightActive = true
+            val targetIndex = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(8)
+            listState.animateScrollToItem(targetIndex)
+            delay(1600L)
+            snowHighlightActive = false
+            onHighlightConsumed()
+        }
+    }
+    val snowHighlightAlpha by animateFloatAsState(
+        targetValue = if (snowHighlightActive) 1f else 0f,
+        animationSpec = effectsSpec(MotionSpeed.Slow),
+        label = "snowSettingHighlight",
+    )
 
     SettingsScaffold(
         title = stringResource(R.string.settings_appearance),
         onBack = onBack,
+        listState = listState,
     ) {
         item {
             SettingsSection(
@@ -730,6 +761,79 @@ fun AppearanceSettingsScreen(
                             )
                         },
                     )
+                }
+            }
+        }
+
+        if (showSeasonalSnowSetting) {
+            item {
+                SettingsSection(
+                    title = stringResource(R.string.appearance_section_seasonal),
+                    subtitle = stringResource(R.string.appearance_section_seasonal_subtitle),
+                ) {
+                    Box(
+                        modifier =
+                            Modifier.then(
+                                if (snowHighlightAlpha > 0.01f) {
+                                    Modifier.border(
+                                        width = 2.dp,
+                                        color = MaterialTheme.colorScheme.primary.copy(alpha = snowHighlightAlpha * 0.85f),
+                                        shape = MaterialTheme.shapes.extraLarge,
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                    ) {
+                        SettingsGroup {
+                            SettingsSwitch(
+                                title = stringResource(R.string.appearance_december_snow),
+                                subtitle = stringResource(R.string.appearance_december_snow_subtitle),
+                                checked = decemberSnowEnabled,
+                                onCheckedChange = settingsRepository::setDecemberSnowEnabled,
+                            )
+                            SettingsDivider()
+                            Row(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(MaterialTheme.shapes.extraLarge)
+                                        .clickable {
+                                            context.startActivity(
+                                                Intent(
+                                                    Intent.ACTION_VIEW,
+                                                    Uri.parse(SeasonalEasterEgg.SANTA_ASSET_PACK_URL),
+                                                ),
+                                            )
+                                        }
+                                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(
+                                    modifier =
+                                        Modifier
+                                            .weight(1f)
+                                            .padding(end = 16.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.appearance_seasonal_artwork_credit),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.appearance_seasonal_artwork_credit_subtitle),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1145,11 +1249,13 @@ fun ResultRankingSettingsScreen(
 private fun SettingsScaffold(
     title: String,
     onBack: () -> Unit,
+    listState: LazyListState = rememberLazyListState(),
     content: LazyListScope.() -> Unit,
 ) {
     val systemBarsPadding = WindowInsets.systemBars.asPaddingValues()
 
     LazyColumn(
+        state = listState,
         modifier =
             Modifier
                 .fillMaxSize()
